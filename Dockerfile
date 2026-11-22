@@ -74,4 +74,8 @@ FROM common AS production-crawler
 RUN uv sync --frozen --no-dev
 COPY --chown=appuser:appuser crawler/ ./crawler/
 COPY --chown=appuser:appuser common/ ./common/
-CMD ["uv", "run", "-m", "crawler.cli.crawl", "/app/output"]
+# Put the uv-managed venv on PATH so bare `python` is the project interpreter.
+ENV PATH="/app/.venv/bin:$PATH"
+ENTRYPOINT ["python", "-m", "crawler.cli.crawl"]
+# Default args (overridable). docker run -> crawls all chains into /app/output.
+CMD ["/app/output"]
