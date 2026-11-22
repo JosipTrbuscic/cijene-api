@@ -198,6 +198,25 @@ class BaseCrawler:
         self.requests_made = 0
         """Attempts sent for this chain, retries included. Konzum caps on it."""
 
+        self.store_sink: Callable[[Store], None] | None = None
+        """
+        Set by crawl_chain to a ChainWriter's `add`. A crawler with many large
+        stores calls `emit_store()` as each store is done, so its products go
+        to disk instead of staying in memory until the whole chain is parsed.
+        """
+
+    def emit_store(self, store: Store) -> None:
+        """
+        Hand a finished store to the store sink, then drop its products.
+
+        The store itself stays in the crawler's result list (crawl_chain still
+        counts it and checks for an empty chain), only `items` is emptied.
+        Without a sink (tests, other callers) it does nothing.
+        """
+        if self.store_sink is not None:
+            self.store_sink(store)
+            store.items = []
+
     @staticmethod
     def _names_and_keys(spec: ColumnSpec) -> tuple[list[str], list[str]]:
         """

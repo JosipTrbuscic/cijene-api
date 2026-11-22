@@ -24,7 +24,7 @@ from crawler.store.lidl import LidlCrawler
 from crawler.store.lorenco import LorencoCrawler
 from crawler.store.metro import MetroCrawler
 from crawler.store.ntl import NtlCrawler
-from crawler.store.output import copy_archive_info, create_archive, save_chain
+from crawler.store.output import ChainWriter, copy_archive_info, create_archive
 from crawler.store.plodine import PlodineCrawler
 from crawler.store.ribola import RibolaCrawler
 from crawler.store.roto import RotoCrawler
@@ -107,45 +107,56 @@ def crawl_chain(chain: str, date: datetime.date, path: Path) -> CrawlResult:
 
     crawler = crawler_class()
     t0 = time()
-    try:
-        stores = crawler.get_all_products(date)
-    except CrawlerBlocked as err:
-        logger.error(
-            f"Blocked while crawling {chain} for {date:%Y-%m-%d}, "
-            f"discarding the run: {err}"
+
+    # Stores a crawler emits while it runs (see BaseCrawler.emit_store) are
+    # written right away; the rest go through the same writer at the end.
+    # Either way the files match what save_chain writes.
+    with ChainWriter(path) as writer:
+        emitted: set[int] = set()
+
+        def sink(store):
+            writer.add(store)
+            emitted.add(id(store))
+
+        crawler.store_sink = sink
+
+        try:
+            stores = crawler.get_all_products(date)
+        except CrawlerBlocked as err:
+            logger.error(
+                f"Blocked while crawling {chain} for {date:%Y-%m-%d}, "
+                f"discarding the run: {err}"
+            )
+            return CrawlResult()
+        except Exception as err:
+            logger.error(
+                f"Error crawling {chain} for {date:%Y-%m-%d}: {err}", exc_info=True
+            )
+            return CrawlResult()
+
+        if crawler.blocked:
+            logger.error(
+                f"{chain} was blocked part-way through {date:%Y-%m-%d}: "
+                f"keeping the {len(stores)} store(s) collected before the block, "
+                f"this chain is incomplete"
+            )
+
+        if not stores:
+            logger.error(f"No stores imported for {chain} on {date}")
+            return CrawlResult()
+
+        for store in stores:
+            if id(store) not in emitted:
+                writer.add(store)
+        writer.finish()
+        t1 = time()
+
+        return CrawlResult(
+            elapsed_time=t1 - t0,
+            n_stores=writer.n_stores,
+            n_products=writer.n_products,
+            n_prices=writer.n_prices,
         )
-        return CrawlResult()
-    except Exception as err:
-        logger.error(
-            f"Error crawling {chain} for {date:%Y-%m-%d}: {err}", exc_info=True
-        )
-        return CrawlResult()
-
-    if crawler.blocked:
-        logger.error(
-            f"{chain} was blocked part-way through {date:%Y-%m-%d}: "
-            f"keeping the {len(stores)} store(s) collected before the block, "
-            f"this chain is incomplete"
-        )
-
-    if not stores:
-        logger.error(f"No stores imported for {chain} on {date}")
-        return CrawlResult()
-
-    save_chain(path, stores)
-    t1 = time()
-
-    all_products = set()
-    for store in stores:
-        for product in store.items:
-            all_products.add(product.product_id)
-
-    return CrawlResult(
-        elapsed_time=t1 - t0,
-        n_stores=len(stores),
-        n_products=len(all_products),
-        n_prices=sum(len(store.items) for store in stores),
-    )
 
 
 def crawl(

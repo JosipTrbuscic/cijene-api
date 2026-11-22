@@ -369,6 +369,8 @@ class KonzumCrawler(BaseCrawler):
                     continue
 
                 store.items = products
+                # ~600 stores since 2026-11-17: held together they need ~12 GiB.
+                self.emit_store(store)
                 stores.append(store)
 
             pending = missing
