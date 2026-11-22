@@ -320,6 +320,7 @@ class LidlCrawler(BaseCrawler):
                 logger.error(f"Stopping the Lidl crawl: {e}")
                 break
             if store:
+                self.emit_store(store)
                 stores.append(store)
 
         if not stores:

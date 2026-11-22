@@ -333,6 +333,7 @@ class KauflandCrawler(BaseCrawler):
                 continue
 
             store.items = products
+            self.emit_store(store)
             stores.append(store)
             store_ids.add(store.store_id)
 
